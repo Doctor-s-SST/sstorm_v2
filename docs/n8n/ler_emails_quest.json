@@ -1,0 +1,562 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ler-email-quest",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -1248,
+        144
+      ],
+      "id": "9e517e7f-8577-4b67-aac7-3584c00dfacc",
+      "name": "Webhook",
+      "webhookId": "f4a125d4-8aa3-4cd1-9f44-ef6ebcde40e8"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "8e219605-8d89-43e5-b72a-56d6cb8d808b",
+              "leftValue": "={{ $json.headers['x-internal-token'] }}",
+              "rightValue": "COLE_AQUI_O_TOKEN_INTERNO",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -1008,
+        144
+      ],
+      "id": "875c8f6c-740c-4212-b75f-37ea453bc02d",
+      "name": "Validação de Token"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\n  \"error\": \"Unauthorized\"\n}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        -768,
+        272
+      ],
+      "id": "1d91732d-27aa-4b81-99fc-975da292075f",
+      "name": "Sem Permissão"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "61b89728-3cf1-46a1-9258-0b5a0cbc97c1",
+              "leftValue": "={{ Boolean($json.body.jobId) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -768,
+        96
+      ],
+      "id": "2a7f1490-0780-4202-8fe3-d13273516ec7",
+      "name": "É Consulta?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n  COALESCE(\n    CASE\n      WHEN j.status = 'processando' AND j.criado_em < now() - interval '15 minutes' THEN 'erro'\n      ELSE j.status\n    END,\n    'nao_encontrado'\n  ) AS status,\n  CASE\n    WHEN j.status = 'processando' AND j.criado_em < now() - interval '15 minutes'\n      THEN 'A leitura foi interrompida. Tente novamente.'\n    ELSE j.erro\n  END AS erro,\n  COALESCE(j.resultado, '[]'::jsonb) AS emails\nFROM (SELECT $1::text AS id) p\nLEFT JOIN leitura_emails_jobs j ON j.id::text = p.id;",
+        "options": {
+          "queryReplacement": "={{ $json.body.jobId }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -464,
+        -224
+      ],
+      "id": "6f7e67f9-be45-4967-8a70-522d8ab0779b",
+      "name": "Consulta Job",
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "SELECIONE A CREDENCIAL DO BANCO DOCTORS"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "firstIncomingItem",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        -224,
+        -224
+      ],
+      "id": "196169b8-a3f9-4f41-8d3f-e96cc5a63b40",
+      "name": "Responde Status"
+    },
+    {
+      "parameters": {
+        "jsCode": "const inicio = new Date($('Webhook').first().json.body.dataInicio)\nconst fim = new Date($('Webhook').first().json.body.dataFim)\n\n// Soma +1 dia na data final\nfim.setDate(fim.getDate() + 1)\n\nreturn [\n  {\n    json: {\n      receivedAfter: inicio.toISOString().split(\"T\")[0],\n      receivedBefore: fim.toISOString().split(\"T\")[0],\n    },\n  },\n]"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -464,
+        144
+      ],
+      "id": "cae37af9-76f6-48d4-b93f-780c8ef64272",
+      "name": "Manipula Data"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH limpeza AS (\n  DELETE FROM leitura_emails_jobs WHERE criado_em < now() - interval '1 day'\n)\nINSERT INTO leitura_emails_jobs (data_inicio, data_fim)\nVALUES ($1::date, $2::date)\nRETURNING id AS \"jobId\", status;",
+        "options": {
+          "queryReplacement": "={{ $('Webhook').first().json.body.dataInicio }},{{ $('Webhook').first().json.body.dataFim }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -176,
+        144
+      ],
+      "id": "1ddf0279-cf29-4012-93a4-31618f1c5bb3",
+      "name": "Cria Job",
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "SELECIONE A CREDENCIAL DO BANCO DOCTORS"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "firstIncomingItem",
+        "options": {
+          "responseCode": 202
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        48,
+        144
+      ],
+      "id": "17e8a6bb-a2f3-4006-ad04-ac9beef9dc09",
+      "name": "Responde Job"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "returnAll": true,
+        "simple": false,
+        "filters": {
+          "q": "subject:Questionário Psicossocial",
+          "receivedAfter": "={{ $('Manipula Data').first().json.receivedAfter }}",
+          "receivedBefore": "={{ $('Manipula Data').first().json.receivedBefore }}",
+          "sender": "socmail@soc.com.br"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        336,
+        144
+      ],
+      "id": "cbcd1bb8-eabd-402d-92f3-9e3758c04460",
+      "name": "Ler Emails",
+      "webhookId": "922e9738-6e47-4632-97e4-91e2e90b06bd",
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "vZ6tWwODFufj6Pw2",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const jobId = $('Cria Job').first().json.jobId\n\nconst regexEmpresa = /Link Psicossocial\\s*-\\s*(.*?)\\s+https?:\\/\\//i\nconst regexLink = /(https?:\\/\\/[^\\s<]+)/i\nconst regexData = /(\\d{2}\\/\\d{2}\\/\\d{4})/g\nconst regexEmail = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}/\n\nfunction extrair(itens) {\n  const resultado = []\n  const linksUnicos = new Set()\n\n  for (const item of itens) {\n    const textoBruto = item.json.text || item.json.html || ''\n    if (!textoBruto) continue\n\n    const texto = textoBruto\n      .replace(/<[^>]+>/g, ' ')\n      .replace(/\\s+/g, ' ')\n      .trim()\n\n    const empresaMatch = texto.match(regexEmpresa)\n    const linkMatch = texto.match(regexLink)\n    const datas = texto.match(regexData) || []\n    const emailMatch = texto.match(regexEmail)\n\n    if (!empresaMatch || !linkMatch || datas.length < 2) continue\n\n    const link = linkMatch[1]\n    if (linksUnicos.has(link)) continue\n    linksUnicos.add(link)\n\n    resultado.push({\n      empresa: empresaMatch[1].trim(),\n      link,\n      dataInicio: datas[0],\n      dataFim: datas[1],\n      email: emailMatch?.[0] || item.json.to?.text || '',\n    })\n  }\n\n  return resultado\n}\n\nlet status = 'concluido'\nlet emails = []\nlet erro = null\nlet detalhe = null\n\ntry {\n  const itens = $input.all()\n\n  // Se o Gmail falhar, chega um item com \"error\" ou o próprio item do job.\n  const falha = itens.find((i) => i.json.error || i.json.jobId)\n  if (falha) {\n    const e = falha.json.error\n    throw new Error(e?.message || (typeof e === 'string' ? e : 'Falha ao ler o Gmail'))\n  }\n\n  emails = extrair(itens)\n} catch (e) {\n  status = 'erro'\n  erro = 'Não foi possível ler os e-mails no Gmail. Tente novamente.'\n  detalhe = e.message\n}\n\n// Em base64 porque o node do Postgres separa os parâmetros por vírgula.\nconst dados = Buffer.from(\n  JSON.stringify({ jobId, status, emails, erro }),\n  'utf8'\n).toString('base64')\n\nreturn [{ json: { status, total: emails.length, detalhe, dados } }]\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        624,
+        144
+      ],
+      "id": "17e16c41-638c-47eb-9e0b-dbcc384158bc",
+      "name": "Extração de Dados"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE leitura_emails_jobs j\nSET status = d.dados->>'status',\n    resultado = d.dados->'emails',\n    erro = d.dados->>'erro',\n    finalizado_em = now()\nFROM (SELECT convert_from(decode($1, 'base64'), 'UTF8')::jsonb AS dados) d\nWHERE j.id = (d.dados->>'jobId')::uuid\nRETURNING j.id, j.status;",
+        "options": {
+          "queryReplacement": "={{ $json.dados }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        848,
+        144
+      ],
+      "id": "290af8dc-8c8f-4265-8154-abec372ae6ee",
+      "name": "Salva Resultado",
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "SELECIONE A CREDENCIAL DO BANCO DOCTORS"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "e4051c11-8599-42c4-8549-73f21bfcee6d",
+              "leftValue": "={{ $('Extração de Dados').first().json.status }}",
+              "rightValue": "erro",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1072,
+        144
+      ],
+      "id": "af096e80-f2a6-40ab-93d3-c1e33d4109f3",
+      "name": "Falhou?"
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ $('Extração de Dados').first().json.detalhe }}"
+      },
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1296,
+        48
+      ],
+      "id": "fd9805e0-f3dd-4613-bccd-00ed2fce0b16",
+      "name": "Registra Falha"
+    },
+    {
+      "parameters": {
+        "content": "## Webhook\nRecebe o período ou o jobId do SSTORM",
+        "height": 400,
+        "width": 240,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1312,
+        32
+      ],
+      "id": "43701b35-4189-4469-a7e2-c5d544cd68c1",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "## Validação de Token\nVerifica se é o SSTORM que está enviando os dados. Com `jobId`, é consulta; sem ele, é uma nova leitura.",
+        "height": 448,
+        "width": 464,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1040,
+        -16
+      ],
+      "id": "a309f151-1c6b-4fe0-9369-a6affd952b10",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "## Consulta do Job\nDevolve o status e, quando concluído, os e-mails. Job parado há mais de 15 minutos volta como erro.",
+        "height": 304,
+        "width": 512,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -544,
+        -352
+      ],
+      "id": "b39b73dd-1196-473e-bd3e-a550eb5500e4",
+      "name": "Sticky Note5"
+    },
+    {
+      "parameters": {
+        "content": "## Manipula Data\nTransforma a data para o tipo esperado pelo G-Mail",
+        "height": 352,
+        "width": 240,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -544,
+        -16
+      ],
+      "id": "a0cc5bc2-4bd4-4ac4-850a-3292ccff80f8",
+      "name": "Sticky Note2"
+    },
+    {
+      "parameters": {
+        "content": "## Cria o Job\nGrava o job, apaga os de mais de 1 dia e responde na hora. O resto roda em segundo plano.",
+        "height": 352,
+        "width": 496,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -272,
+        -16
+      ],
+      "id": "02cf57ec-d022-4e81-9e13-e9aaff216bf2",
+      "name": "Sticky Note6"
+    },
+    {
+      "parameters": {
+        "content": "## Busca E-mails\n",
+        "height": 352,
+        "width": 240,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        256,
+        -16
+      ],
+      "id": "2e2319c9-5def-4346-b48f-6a852ad8a5f8",
+      "name": "Sticky Note3"
+    },
+    {
+      "parameters": {
+        "content": "## Finalização\n- Extrai empresa, link, datas e e-mail;\n- Grava o resultado ou o erro no job;\n- Em caso de erro, marca a execução como falha.",
+        "height": 448,
+        "width": 960,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        528,
+        -112
+      ],
+      "id": "fa2ec73d-dfb4-4e5c-b809-ed9333719070",
+      "name": "Sticky Note4"
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validação de Token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validação de Token": {
+      "main": [
+        [
+          {
+            "node": "É Consulta?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Sem Permissão",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "É Consulta?": {
+      "main": [
+        [
+          {
+            "node": "Consulta Job",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Manipula Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consulta Job": {
+      "main": [
+        [
+          {
+            "node": "Responde Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manipula Data": {
+      "main": [
+        [
+          {
+            "node": "Cria Job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cria Job": {
+      "main": [
+        [
+          {
+            "node": "Responde Job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Responde Job": {
+      "main": [
+        [
+          {
+            "node": "Ler Emails",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler Emails": {
+      "main": [
+        [
+          {
+            "node": "Extração de Dados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extração de Dados": {
+      "main": [
+        [
+          {
+            "node": "Salva Resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Salva Resultado": {
+      "main": [
+        [
+          {
+            "node": "Falhou?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Falhou?": {
+      "main": [
+        [
+          {
+            "node": "Registra Falha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {}
+}

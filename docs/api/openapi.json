@@ -477,19 +477,32 @@
         "tags": [
           "AEP"
         ],
-        "summary": "Lê os e-mails de questionário do período",
-        "description": "**Tela:** E-mail de Acesso – SOC.\n\n**Variável do webhook:** `N8N_LER_EMAILS_QUEST_URL`.",
+        "summary": "Inicia a leitura dos e-mails de questionário do período",
+        "description": "Cria um job no n8n e responde na hora. O resultado é consultado em `GET /api/ler-email-quest`.\n\n**Tela:** E-mail de Acesso – SOC.\n\n**Variável do webhook:** `N8N_LER_EMAILS_QUEST_URL`.",
         "security": [
           {
             "sessao": []
           }
         ],
         "responses": {
-          "200": {
-            "description": "Destinatários (email, empresa, link)."
+          "202": {
+            "description": "Leitura iniciada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jobId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
-            "description": "Entrada inválida.",
+            "description": "Datas ausentes ou período inválido.",
             "content": {
               "application/json": {
                 "schema": {
@@ -538,6 +551,111 @@
             }
           }
         }
+      },
+      "get": {
+        "tags": [
+          "AEP"
+        ],
+        "summary": "Consulta a leitura dos e-mails de questionário",
+        "description": "A tela consulta a cada 4 segundos, por até 15 minutos.\n\n**Tela:** E-mail de Acesso – SOC.\n\n**Variável do webhook:** `N8N_LER_EMAILS_QUEST_URL`.",
+        "security": [
+          {
+            "sessao": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "jobId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Situação da leitura.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "processando",
+                        "concluido",
+                        "erro"
+                      ]
+                    },
+                    "emails": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "empresa": {
+                            "type": "string"
+                          },
+                          "link": {
+                            "type": "string"
+                          },
+                          "dataInicio": {
+                            "type": "string"
+                          },
+                          "dataFim": {
+                            "type": "string"
+                          },
+                          "email": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "error": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "jobId inválido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Leitura não encontrada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno ou falha no n8n.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          }
+        },
+        "x-n8n-env": [
+          "N8N_LER_EMAILS_QUEST_URL"
+        ]
       }
     },
     "/api/envio-email-quest": {

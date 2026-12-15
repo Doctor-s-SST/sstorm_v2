@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Send, CheckCircle2, MailOpen, Plus, Trash2 } from "lucide-react";
 
@@ -17,6 +17,73 @@ type Destinatario = {
   link: string;
 };
 
+const INTERVALO_CONSULTA_MS = 4000;
+const LIMITE_LEITURA_MS = 15 * 60 * 1000;
+const MAX_FALHAS_SEGUIDAS = 5;
+
+/* =========================
+   Leitura em segundo plano
+========================= */
+async function iniciarLeitura(
+  dataInicio: string,
+  dataFim: string,
+  signal: AbortSignal
+): Promise<string> {
+  const res = await fetch("/api/ler-email-quest", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ dataInicio, dataFim }),
+    signal,
+  });
+
+  const data = await res.json().catch(() => null);
+
+  if (!res.ok || !data?.jobId) {
+    throw new Error(data?.error || "Erro ao buscar e-mails");
+  }
+
+  return data.jobId;
+}
+
+async function aguardarLeitura(
+  jobId: string,
+  signal: AbortSignal
+): Promise<Destinatario[]> {
+  const limite = Date.now() + LIMITE_LEITURA_MS;
+  let falhas = 0;
+
+  while (Date.now() < limite) {
+    await new Promise((resolve) => setTimeout(resolve, INTERVALO_CONSULTA_MS));
+    signal.throwIfAborted();
+
+    const res = await fetch(`/api/ler-email-quest?jobId=${jobId}`, {
+      signal,
+    }).catch(() => null);
+    signal.throwIfAborted();
+
+    const data = await res?.json().catch(() => null);
+
+    // Falha de rede ou do servidor pode ser passageira; a leitura continua no n8n.
+    if (!res || res.status >= 500 || !data) {
+      falhas += 1;
+      if (falhas >= MAX_FALHAS_SEGUIDAS) {
+        throw new Error("Não foi possível acompanhar a leitura dos e-mails");
+      }
+      continue;
+    }
+
+    falhas = 0;
+
+    if (!res.ok || data.status === "erro") {
+      throw new Error(data.error || "Erro ao buscar e-mails");
+    }
+
+    if (data.status === "concluido") return data.emails;
+  }
+
+  throw new Error("Tempo limite excedido. Tente um período menor.");
+}
+
 export function EnvioEmailForm() {
   const { user, loading } = useAuth();
 
@@ -26,6 +93,11 @@ export function EnvioEmailForm() {
 
   const [dataInicio, setDataInicio] = useState("");
   const [dataFim, setDataFim] = useState("");
+
+  const leituraRef = useRef<AbortController | null>(null);
+
+  // Para de consultar o job ao sair da tela.
+  useEffect(() => () => leituraRef.current?.abort(), []);
 
   /* =========================
      Guards
@@ -44,47 +116,36 @@ export function EnvioEmailForm() {
       return;
     }
 
+    if (dataInicio > dataFim) {
+      toast.error("A data de início deve ser anterior à data de fim");
+      return;
+    }
+
+    const controller = new AbortController();
+    leituraRef.current = controller;
+    setIsLoadingEmails(true);
+
     try {
-      setIsLoadingEmails(true);
-
-      const res = await fetch("/api/ler-email-quest", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          dataInicio,
-          dataFim,
-        }),
-      });
-
-      const response = await res.json();
-
-      if (!res.ok) {
-        toast.error(response.error || response.message || "Erro ao buscar e-mails");
-        return;
-      }
-
-      const emails: Destinatario[] = Array.isArray(response)
-        ? response
-        : Array.isArray(response.data)
-          ? response.data
-          : [];
+      const jobId = await iniciarLeitura(
+        dataInicio,
+        dataFim,
+        controller.signal
+      );
+      const emails = await aguardarLeitura(jobId, controller.signal);
 
       if (emails.length === 0) {
-        toast.error("Nenhum e-mail válido retornado");
+        toast.error("Nenhum e-mail encontrado no período selecionado");
         return;
       }
 
       setEmailsLidos(emails);
 
       toast.success("E-mails carregados com sucesso");
-    } catch (err: any) {
-      if (err.name === "AbortError") {
-        toast.error("Tempo limite excedido. Tente um período menor.");
-      } else {
-        toast.error("Erro ao buscar e-mails");
-      }
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      toast.error(
+        err instanceof Error ? err.message : "Erro ao buscar e-mails"
+      );
     } finally {
       setIsLoadingEmails(false);
     }
@@ -234,6 +295,12 @@ export function EnvioEmailForm() {
           Adicionar manualmente
           <Plus className="ml-2 h-4 w-4" />
         </Button>
+
+        {isLoadingEmails && (
+          <p className="text-xs text-muted-foreground text-center">
+            A leitura pode levar alguns minutos. Mantenha esta tela aberta.
+          </p>
+        )}
       </div>
 
       {/* Lista */}
