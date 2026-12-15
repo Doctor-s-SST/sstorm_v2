@@ -1,30 +1,10 @@
 import { NextResponse } from "next/server";
 
+import { chamarJobN8n, isJobId } from "@/lib/n8n-job";
+
 export const runtime = "nodejs";
 
-// O n8n só cria ou consulta o job; a leitura do Gmail roda em segundo plano.
-const N8N_TIMEOUT_MS = 20000;
-
 const DATA_REGEX = /^\d{4}-\d{2}-\d{2}$/;
-const UUID_REGEX = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-
-async function chamarN8n(payload: Record<string, string>) {
-  const res = await fetch(process.env.N8N_LER_EMAILS_QUEST_URL!, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Internal-Token": process.env.N8N_INTERNAL_TOKEN!,
-    },
-    body: JSON.stringify(payload),
-    cache: "no-store",
-    signal: AbortSignal.timeout(N8N_TIMEOUT_MS),
-  });
-
-  if (!res.ok) throw new Error(`n8n respondeu ${res.status}`);
-
-  const data = await res.json();
-  return Array.isArray(data) ? data[0] : data;
-}
 
 // Inicia a leitura e devolve o id do job.
 export async function POST(req: Request) {
@@ -46,7 +26,10 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Período inválido" }, { status: 400 });
     }
 
-    const job = await chamarN8n({ dataInicio, dataFim });
+    const job = await chamarJobN8n(process.env.N8N_LER_EMAILS_QUEST_URL!, {
+      dataInicio,
+      dataFim,
+    });
     if (!job?.jobId) throw new Error("n8n não devolveu o jobId");
 
     return NextResponse.json({ jobId: job.jobId }, { status: 202 });
@@ -61,14 +44,16 @@ export async function POST(req: Request) {
 
 // Consulta o job: processando, concluido (com os e-mails) ou erro.
 export async function GET(req: Request) {
-  const jobId = new URL(req.url).searchParams.get("jobId") ?? "";
+  const jobId = new URL(req.url).searchParams.get("jobId");
 
-  if (!UUID_REGEX.test(jobId)) {
+  if (!isJobId(jobId)) {
     return NextResponse.json({ error: "jobId inválido" }, { status: 400 });
   }
 
   try {
-    const job = await chamarN8n({ jobId });
+    const job = await chamarJobN8n(process.env.N8N_LER_EMAILS_QUEST_URL!, {
+      jobId,
+    });
 
     if (job?.status === "nao_encontrado") {
       return NextResponse.json(

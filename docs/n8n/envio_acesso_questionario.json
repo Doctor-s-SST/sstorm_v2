@@ -1,0 +1,817 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "email-acesso-quest",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -1248,
+        144
+      ],
+      "id": "a81667d7-566b-4344-b21c-75652657384e",
+      "name": "Webhook",
+      "webhookId": "4367f63f-8ed5-4b6a-b6c4-3ef5f3d1a5bc"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "5d9266fd-7e48-42e6-ae11-9bf2ee86e64e",
+              "leftValue": "={{ $json.headers['x-internal-token'] }}",
+              "rightValue": "COLE_AQUI_O_TOKEN_INTERNO",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -1008,
+        144
+      ],
+      "id": "62811c67-f18a-4514-ace7-749346eac70b",
+      "name": "Validação de Token"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\n  \"error\": \"Unauthorized\"\n}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        -768,
+        272
+      ],
+      "id": "08703f57-6df8-4973-a79c-f20412323a16",
+      "name": "Sem Permissão"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "211702c2-d03f-4f6d-a882-0fcf3d5362e8",
+              "leftValue": "={{ !$json.body.destinatarios }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -768,
+        96
+      ],
+      "id": "2a488b74-70ca-4fdd-81fb-a36a04aa04f6",
+      "name": "É Consulta?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n  CASE\n    WHEN j.id IS NULL THEN 'nao_encontrado'\n    WHEN j.status = 'processando' AND j.atualizado_em < now() - interval '15 minutes' THEN 'erro'\n    ELSE j.status\n  END AS status,\n  CASE\n    WHEN j.status = 'processando' AND j.atualizado_em < now() - interval '15 minutes'\n      THEN 'O envio foi interrompido. O primeiro da lista pode já ter recebido; confira antes de reenviar.'\n    ELSE j.erro\n  END AS erro,\n  COALESCE(j.total, 0) AS total,\n  COALESCE(j.enviados, 0) AS enviados,\n  COALESCE(j.falhas, '[]'::jsonb) AS falhas\nFROM (SELECT $1::text AS id) p\nLEFT JOIN acesso_quest_jobs j ON j.id::text = p.id;",
+        "options": {
+          "queryReplacement": "={{ $json.body.jobId }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -464,
+        -224
+      ],
+      "id": "1c2058aa-46ea-4c70-9cf5-fee06eaf25cb",
+      "name": "Consulta Job",
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "SELECIONE A CREDENCIAL DO BANCO DOCTORS"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "firstIncomingItem",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        -224,
+        -224
+      ],
+      "id": "97dbb69e-ad89-4020-b808-5fb734aae741",
+      "name": "Responde Status"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH limpeza AS (\n  DELETE FROM acesso_quest_jobs WHERE criado_em < now() - interval '7 days'\n)\nINSERT INTO acesso_quest_jobs (id, total)\nVALUES ($1::uuid, $2::integer)\n-- Pedido repetido não devolve linha, e o fluxo para aqui sem reenviar.\nON CONFLICT (id) DO NOTHING\nRETURNING id AS \"jobId\", status;",
+        "options": {
+          "queryReplacement": "={{ $json.body.jobId }},{{ $json.body.destinatarios.length }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -464,
+        144
+      ],
+      "id": "b6c6d4fe-a665-45ea-9a4b-95e87a61f418",
+      "name": "Cria Job",
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "SELECIONE A CREDENCIAL DO BANCO DOCTORS"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "firstIncomingItem",
+        "options": {
+          "responseCode": 202
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        -224,
+        144
+      ],
+      "id": "ca9f9ebb-4976-471e-8639-44ed9aa5f150",
+      "name": "Responde Job"
+    },
+    {
+      "parameters": {
+        "jsCode": "// O nome é usado no e-mail: imagens da assinatura como cid:nome e PDFs como anexo.\nconst anexos = [\n  { nome: 'logo-doctors', url: 'https://sstorm-doc.netlify.app/email-assets/logo-doctors.png' },\n  { nome: 'icon-ig', url: 'https://sstorm-doc.netlify.app/email-assets/icon-ig.png' },\n  { nome: 'icon-fb', url: 'https://sstorm-doc.netlify.app/email-assets/icon-fb.png' },\n  { nome: 'icon-linkedin', url: 'https://sstorm-doc.netlify.app/email-assets/icon-linkedin.png' },\n  { nome: 'icon-wpp', url: 'https://sstorm-doc.netlify.app/email-assets/icon-wpp.png' },\n  { nome: 'icon-pin', url: 'https://sstorm-doc.netlify.app/email-assets/icon-pin.png' },\n  { nome: 'icon-net', url: 'https://sstorm-doc.netlify.app/email-assets/icon-net.png' },\n  { nome: 'icon-phone', url: 'https://sstorm-doc.netlify.app/email-assets/icon-phone.png' },\n  { nome: 'guia_pdf', url: 'https://sstorm-doc.netlify.app/email-assets/Guia_de_Acesso_Questionario_SOC.pdf' },\n  { nome: 'sugestao_pdf', url: 'https://sstorm-doc.netlify.app/email-assets/Sugestao_Comunicado_aos_colaboradores_Questionario_SOC.pdf' },\n]\n\nreturn anexos.map((json) => ({ json }))"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        64,
+        144
+      ],
+      "id": "bb943e95-f333-480c-ba98-2e324a4fd16e",
+      "name": "Lista Anexos"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        272,
+        144
+      ],
+      "id": "98c17df9-b573-46eb-99e0-19c1033155d8",
+      "name": "Baixa Anexos",
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "jsCode": "const anexos = $('Lista Anexos').all()\nconst binary = {}\nlet falha = null\n\n$input.all().forEach((item, i) => {\n  const { nome } = anexos[i].json\n  if (item.binary?.data) binary[nome] = item.binary.data\n  else falha = `Falha ao baixar o anexo ${nome}`\n})\n\nreturn [{ json: { falha }, binary }]"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        144
+      ],
+      "id": "b6b2c104-7744-4f4a-8bba-85cadacedd8e",
+      "name": "Junta Anexos"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "844654b5-ca8f-42e3-9427-8e6ad5f7c79e",
+              "leftValue": "={{ Boolean($json.falha) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        784,
+        144
+      ],
+      "id": "adb5b920-7f5c-4f05-bcbf-8b055f142943",
+      "name": "Falhou o Preparo?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE acesso_quest_jobs\nSET status = 'erro',\n    erro = 'Não foi possível carregar os anexos. Nenhum e-mail foi enviado.',\n    atualizado_em = now(),\n    finalizado_em = now()\nWHERE id = $1::uuid\nRETURNING id;",
+        "options": {
+          "queryReplacement": "={{ $('Webhook').first().json.body.jobId }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1008,
+        -16
+      ],
+      "id": "ce356607-5bbb-452c-9ed7-bd1827162ef8",
+      "name": "Salva Erro",
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "SELECIONE A CREDENCIAL DO BANCO DOCTORS"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ $('Junta Anexos').first().json.falha }}"
+      },
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1232,
+        -16
+      ],
+      "id": "9b565f9d-b8a3-4edc-bec1-333f9131c30e",
+      "name": "Registra Falha no Preparo"
+    },
+    {
+      "parameters": {
+        "jsCode": "const { binary } = $input.first()\nconst { remetente, destinatarios } = $('Webhook').first().json.body\n\n// A ordem importa: o job registra o resultado pela posição na lista.\nreturn destinatarios.map(({ email, empresa, link }) => ({\n  json: {\n    email: email.trim(),\n    empresa,\n    link,\n    nome_remetente: remetente.nome,\n    sobrenome_remetente: remetente.sobrenome,\n    cargo_remetente: remetente.cargo,\n    email_remetente: remetente.email,\n  },\n  binary,\n}))"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1008,
+        240
+      ],
+      "id": "5b015dfa-ecb1-42b8-85fd-31e786f0ae05",
+      "name": "Separa Destinatários"
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1536,
+        240
+      ],
+      "id": "242d51e8-b008-4628-829d-2bcf8623faab",
+      "name": "Um por Vez"
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $json.email_remetente }}",
+        "toEmail": "={{ $json.email }}",
+        "subject": "Importante: Orientações para Preenchimento do Formulário Psicossocial",
+        "html": "=</p>\n<p style=\"text-align:justify\">\n    <span style=\"font-family:&quot;Calibri&quot;,sans-serif; font-size:16px;\">Prezado Cliente,<o:p></o:p></span>\n</p>\n\n<p style=\"text-align:justify\">\n    <span style=\"font-family:&quot;Calibri&quot;,sans-serif; font-size:16px;\">Referente à unidade: {{\n        $json.empresa }}<o:p></o:p></span>\n</p>\n\n<p style=\"text-align:justify\">\n    <span style=\"font-family:&quot;Calibri&quot;,sans-serif; font-size:16px;\">\n        Dando continuidade ao processo da <b>Avaliação Ergonômica Preliminar (AEP)</b>, informamos que o preenchimento\n        do\n        <b>Questionário Psicossocial</b> já está disponível para seus colaboradores.<o:p></o:p>\n    </span>\n</p>\n\n<p style=\"text-align:justify\">\n    <span style=\"font-family:&quot;Calibri&quot;,sans-serif; font-size:16px;\"><b>Entenda como funcionará o processo:</b>\n        <o:p></o:p>\n    </span>\n</p>\n\n<p style=\"text-align:justify\">\n    <span style=\"font-family:&quot;Calibri&quot;,sans-serif; font-size:16px;\"><b>1. Acesso Inicial</b></span><br>\n    <span style=\"font-family:&quot;Calibri&quot;,sans-serif; font-size:16px;\">\n        Cada colaborador deverá acessar a página:\n        <a href=\"{{$json.link}}\">{{$json.link}}</a><br>\n        Este link serve para <b>confirmar a identidade</b> do trabalhador (CPF, RG, data de nascimento e mês/ano de\n        admissão do funcionário) e <b>gerar o acesso</b>\n        exclusivo ao formulário.\n    </span>\n</p>\n\n<p style=\"text-align:justify\">\n    <span style=\"font-family:&quot;Calibri&quot;,sans-serif; font-size:16px;\"><b>2. Divulgação Interna</b></span><br>\n    <span style=\"font-family:&quot;Calibri&quot;,sans-serif; font-size:16px;\">\n        A empresa deverá <b>divulgar o link</b> para que todos os colaboradores possam acessar e\n        preencher o formulário.\n    </span>\n</p>\n\n<p style=\"text-align:justify\">\n    <span style=\"font-family:&quot;Calibri&quot;,sans-serif; font-size:16px;\">📎 <b>Anexos deste e-mail:</b></span><br>\n    <span style=\"font-family:&quot;Calibri&quot;,sans-serif; font-size:16px;\">\n        <b>- Guia de Acesso</b>: com o passo a passo completo para orientar seus funcionários;<br>\n        <b>- Sugestão - Comunicado aos colaboradores</b><br>\n    </span>\n</p>\n\n<p style=\"text-align:justify\">\n    <span style=\"font-family:&quot;Calibri&quot;,sans-serif; font-size:16px;\"><b>3. Geração de Acesso</b></span><br>\n    <span style=\"font-family:&quot;Calibri&quot;,sans-serif; font-size:16px;\">\n        No site, o colaborador deverá informar seus dados (CPF, RG, data de nascimento e mês/ano de admissão do\n        funcionário) para acessar a página do questionário.\n    </span>\n</p>\n\n<p style=\"text-align:justify\">\n    <span style=\"font-family:&quot;Calibri&quot;,sans-serif; font-size:16px;\"><b>4. Preenchimento do\n            Questionário</b></span><br>\n    <span style=\"font-family:&quot;Calibri&quot;,sans-serif; font-size:16px;\">\n        Ao acessar a página, o colaborador responderá o formulário com 35 perguntas.<br>\n        Após finalizar, a pesquisa fica “trancada”, garantindo a segurança e confidencialidade das informações.\n    </span>\n</p>\n\n<p style=\"text-align:justify\">\n    <span style=\"font-family:&quot;Calibri&quot;,sans-serif; font-size:16px;\"><b>5. Finalização</b></span><br>\n    <span style=\"font-family:&quot;Calibri&quot;,sans-serif; font-size:16px;\">\n        Basta aceitar o termo apresentado e clicar em \"Enviar\" ao término das perguntas para concluir o envio.\n    </span>\n</p>\n\n<p style=\"text-align:justify\">\n    <span style=\"font-family:&quot;Calibri&quot;,sans-serif; font-size:16px;\">\n        ✅ <b>Importante:</b> Cada acesso é pessoal e intransferível, garantindo a proteção das informações.\n    </span>\n</p>\n\n<p style=\"text-align:justify\">\n    <span style=\"font-family:&quot;Calibri&quot;,sans-serif; font-size:16px;\">\n        💡 A comunicação interna e o incentivo para o preenchimento são de responsabilidade da sua empresa.\n    </span>\n</p>\n\n<p style=\"text-align:justify\">\n    <span style=\"font-family:&quot;Calibri&quot;,sans-serif; font-size:16px;\">\n        💡 Lembre-se: essa etapa é fundamental para garantir a avaliação completa dos riscos psicossociais e fortalecer\n        ainda mais a segurança e o bem-estar no seu ambiente de trabalho!\n    </span>\n</p>\n\n<p style=\"text-align:justify\">\n    <span style=\"font-family:&quot;Calibri&quot;,sans-serif; font-size:16px;\">\n        ✅ O prazo para preenchimento do formulário é de 30 dias corridos, a contar do recebimento deste e-mail, após\n        essa data o acesso será bloqueado\n    </span>\n</p>\n\n<hr>\n\n<p style=\"text-align:justify\">\n    <span style=\"font-family:&quot;Calibri&quot;,sans-serif; font-size:16px;\">\n        <b>Dúvidas ou suporte na divulgação?</b><br>\n        Nossa equipe está à disposição!<br>\n        Entre em contato com o <b>Departamento Técnico pelo WhatsApp: (13) 3499-1010</b>\n    </span>\n</p>\n\n<p style=\"text-align:justify\">\n    <span style=\"font-family:&quot;Calibri&quot;,sans-serif; font-size:16px;\">\n        Conte com a Doctor’s para fortalecer a saúde e a segurança mental da sua equipe!\n    </span>\n</p>\n\n<p style=\"text-align:justify\">\n    <span style=\"font-family:&quot;Calibri&quot;,sans-serif; font-size:16px;\">At.te,</span>\n</p>\n\n<table cellpadding=\"0\" cellspacing=\"0\" style=\"font-family:'Calibri',sans-serif; font-size:14px; color:#333; line-height:1.2;\"> <!-- AJUSTE GERAL DE ALTURA DAS LINHAS (line-height) -->\n\n<tr>\n\n<td style=\"padding-right:25px; vertical-align:top;\">\n\n<table cellpadding=\"0\" cellspacing=\"0\" width=\"100%\">\n<tr>\n<td align=\"center\">\n<a href=\"https://www.doctorspraiagrande.com.br\" style=\"text-decoration:none;\">\n<img src=\"cid:logo-doctors\" width=\"120\" alt=\"Site Doctor's SST\" style=\"display:block;\">\n</a>\n</td>\n</tr>\n</table>\n\n<table cellpadding=\"0\" cellspacing=\"0\" width=\"100%\" style=\"font-family:'Calibri',sans-serif; padding-top:6px;\"> <!-- AJUSTE ESPAÇAMENTO REDES -->\n<tr>\n<td align=\"center\">\n<table cellpadding=\"0\" cellspacing=\"0\">\n<tr>\n<td style=\"padding:0 6px;\">\n<a href=\"https://www.instagram.com/doctorspraiagrande/\" style=\"text-decoration:none;\">\n<img src=\"cid:icon-ig\" width=\"26\" alt=\"Instagram\" style=\"display:block;\">\n</a>\n</td>\n\n<td style=\"padding:0 6px;\">\n<a href=\"https://www.linkedin.com/company/doctorspraiagrande/\" style=\"text-decoration:none;\">\n<img src=\"cid:icon-linkedin\" width=\"26\" alt=\"LinkedIn\" style=\"display:block;\">\n</a>\n</td>\n\n<td style=\"padding:0 6px;\">\n<a href=\"https://facebook.com/doctorspraiagrande\" style=\"text-decoration:none;\">\n<img src=\"cid:icon-fb\" width=\"26\" alt=\"Facebook\" style=\"display:block;\">\n</a>\n</td>\n\n</tr>\n</table>\n</td>\n</tr>\n</table>\n\n</td>\n\n<td style=\"font-family:'Calibri',sans-serif; border-left:2px solid #000; padding-left:20px; vertical-align:top;\"> <!-- AJUSTE ESPAÇO ENTRE COLUNAS -->\n\n<table cellpadding=\"0\" cellspacing=\"0\">\n<tr>\n<td style=\"font-size:24px; font-weight:bold; color:#333;\">\n{{ $json.nome_remetente }} {{ $json.sobrenome_remetente }}\n</td>\n</tr>\n\n<tr>\n<td style=\"font-size:17px; padding-top:2px; padding-bottom:18px; color:#333;\"> <!-- AJUSTE ESPAÇO NOME/CARGO -->\n{{ $json.cargo_remetente }}\n</td>\n</tr>\n</table>\n\n<table cellpadding=\"0\" cellspacing=\"0\" style=\"font-family:'Calibri',sans-serif; margin-bottom:4px;\"> <!-- AJUSTE ESPAÇO ENTRE LINHAS -->\n<tr>\n\n<td style=\"padding-right:6px;\">\n<img src=\"cid:icon-phone\" width=\"18\" alt=\"Telefone\" style=\"display:block;\">\n</td>\n\n<td style=\"padding-right:10px; font-size:14px;\">\n(13) 3499-1010\n</td>\n\n<td style=\"padding-right:6px;\">\n<img src=\"cid:icon-wpp\" width=\"18\" alt=\"WhatsApp\" style=\"display:block;\">\n</td>\n\n<td style=\"font-size:14px;\">\n<a href=\"https://api.whatsapp.com/send/?phone=551334991010&text=Ol%C3%A1%21+Gostaria+de+mais+informa%C3%A7%C3%B5es.&type=phone_number&app_absent=0\" style=\"color:#333; text-decoration:none;\">\n(13) 3499-1010\n</a>\n</td>\n\n</tr>\n</table>\n\n<table cellpadding=\"0\" cellspacing=\"0\" style=\"margin-bottom:4px;\"> <!-- AJUSTE ESPAÇO ENTRE LINHAS -->\n<tr>\n\n<td style=\"padding-right:6px;\">\n<img src=\"cid:icon-net\" width=\"18\" alt=\"Site\" style=\"display:block;\">\n</td>\n\n<td style=\"font-size:14px;\">\n<a href=\"https://www.doctorspraiagrande.com.br\" style=\"color:#333; text-decoration:none;\">\nwww.doctorspraiagrande.com.br\n</a>\n</td>\n\n</tr>\n</table>\n\n<table cellpadding=\"0\" cellspacing=\"0\" style=\"margin-bottom:4px;\"> <!-- AJUSTE ESPAÇO ENTRE LINHAS -->\n<tr>\n\n<td style=\"padding-right:6px;\">\n<img src=\"cid:icon-pin\" width=\"18\" alt=\"Endereço\" style=\"display:block;\">\n</td>\n\n<td style=\"font-size:14px;\">\n<a href=\"https://maps.app.goo.gl/SbqAiEWc9BcDbM7b6\" style=\"color:#333; text-decoration:none;\">\n<strong style=\"color:#f07e13;\">Praia Grande/SP:</strong>\nAv. São Paulo, 707, Guilhermina\n</a>\n</td>\n\n</tr>\n</table>\n\n<table cellpadding=\"0\" cellspacing=\"0\">\n<tr>\n\n<td style=\"padding-right:6px;\">\n<img src=\"cid:icon-pin\" width=\"18\" alt=\"Endereço\" style=\"display:block;\">\n</td>\n\n<td style=\"font-size:14px;\">\n<a href=\"https://maps.app.goo.gl/vuxGJ3twcyeB3T3H6\" style=\"color:#333; text-decoration:none;\">\n<strong style=\"color:#f07e13;\">Itanhaém/SP:</strong>\nAv. Condessa de Vimieiros, 587, Centro\n</a>\n</td>\n\n</tr>\n</table>\n\n</td>\n\n</tr>\n</table>",
+        "options": {
+          "appendAttribution": false,
+          "attachments": "logo-doctors, icon-ig, icon-fb, icon-linkedin, icon-wpp, icon-pin, icon-net, icon-phone, guia_pdf, sugestao_pdf",
+          "ccEmail": "tecnico@doctorspraiagrande.com.br"
+        }
+      },
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1776,
+        320
+      ],
+      "id": "54f70d12-b8de-4f77-918b-d5170d27e1ed",
+      "name": "Send email",
+      "webhookId": "1f04bd62-c119-44c0-9656-503523a2d3ff",
+      "credentials": {
+        "smtp": {
+          "id": "8KQlbXhKfQik0j1p",
+          "name": "SMTP account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const copia = 'tecnico@doctorspraiagrande.com.br'\nconst envio = $input.first().json\nlet erro = null\n\nif (envio.error) {\n  erro =\n    typeof envio.error === 'string'\n      ? envio.error\n      : envio.error.message || 'Falha no envio'\n} else if (!envio.messageId) {\n  erro = 'O servidor de e-mail não confirmou o envio'\n} else if ((envio.rejected || []).some((e) => e.toLowerCase() !== copia)) {\n  erro = 'Destinatário recusado pelo servidor de e-mail'\n}\n\n// Em base64 porque o node do Postgres separa os parâmetros por vírgula.\nconst dados = Buffer.from(\n  JSON.stringify({\n    jobId: $('Webhook').first().json.body.jobId,\n    erro: erro && erro.slice(0, 300),\n  }),\n  'utf8'\n).toString('base64')\n\nreturn [{ json: { erro, dados } }]"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2000,
+        320
+      ],
+      "id": "ad6e7027-6d2d-49ab-a704-0f8a9530f6b8",
+      "name": "Resultado do Envio"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE acesso_quest_jobs j\nSET enviados = j.enviados + CASE WHEN d.v->>'erro' IS NULL THEN 1 ELSE 0 END,\n    falhas = CASE\n      WHEN d.v->>'erro' IS NULL THEN j.falhas\n      ELSE j.falhas || jsonb_build_array(\n        jsonb_build_object(\n          'indice', j.enviados + jsonb_array_length(j.falhas),\n          'erro', d.v->>'erro'\n        )\n      )\n    END,\n    atualizado_em = now()\nFROM (SELECT convert_from(decode($1, 'base64'), 'UTF8')::jsonb AS v) d\nWHERE j.id = (d.v->>'jobId')::uuid\nRETURNING j.id;",
+        "options": {
+          "queryReplacement": "={{ $json.dados }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2224,
+        320
+      ],
+      "id": "02b53087-1a83-4d77-ac26-c62a84c8e789",
+      "name": "Registra Envio",
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "SELECIONE A CREDENCIAL DO BANCO DOCTORS"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE acesso_quest_jobs\nSET status = 'concluido', atualizado_em = now(), finalizado_em = now()\nWHERE id = $1::uuid\nRETURNING total, enviados, jsonb_array_length(falhas) AS falhas;",
+        "options": {
+          "queryReplacement": "={{ $('Webhook').first().json.body.jobId }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1776,
+        96
+      ],
+      "id": "ea07bc3a-b9a3-463f-8cd3-702acc7bbf1c",
+      "name": "Finaliza Job",
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "SELECIONE A CREDENCIAL DO BANCO DOCTORS"
+        }
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "d8689924-f574-4a17-91e4-0679cca704b2",
+              "leftValue": "={{ $json.falhas > 0 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2000,
+        96
+      ],
+      "id": "36edc754-d73e-4afa-9b18-7a49108c8d5b",
+      "name": "Teve Falha?"
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ $json.falhas }} de {{ $json.total }} e-mails não foram enviados"
+      },
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        2224,
+        96
+      ],
+      "id": "dc75f5d0-f59c-4d31-975c-9611212d9236",
+      "name": "Registra Falha no Envio"
+    },
+    {
+      "parameters": {
+        "content": "## Webhook\nRecebe os destinatários ou só o jobId do SSTORM",
+        "height": 400,
+        "width": 240,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1312,
+        32
+      ],
+      "id": "fbd17bf0-7a89-4998-b9ae-4f5b646ad89f",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "## Validação de Token\nVerifica se é o SSTORM que está enviando os dados. Sem destinatários, é consulta do job.",
+        "height": 448,
+        "width": 464,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1040,
+        -16
+      ],
+      "id": "a803ca50-ba17-4a3b-a85c-230d1242c8af",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "## Consulta do Job\nDevolve o andamento e as falhas. Job sem avanço há mais de 15 minutos volta como erro.",
+        "height": 304,
+        "width": 512,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -544,
+        -352
+      ],
+      "id": "929b5b9a-4598-4784-97d2-5cbfaa669c34",
+      "name": "Sticky Note2"
+    },
+    {
+      "parameters": {
+        "content": "## Cria o Job\nGrava o job, apaga os de mais de 7 dias e responde na hora. O resto roda em segundo plano.",
+        "height": 352,
+        "width": 512,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -544,
+        -16
+      ],
+      "id": "7015b304-2dd8-481c-9af0-07edc1ac4cdb",
+      "name": "Sticky Note3"
+    },
+    {
+      "parameters": {
+        "content": "## Anexos\nBaixa e junta as imagens da assinatura e os PDFs.",
+        "height": 352,
+        "width": 672,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -16
+      ],
+      "id": "009c4e2b-39f2-42ba-a4b2-688887d313a7",
+      "name": "Sticky Note4"
+    },
+    {
+      "parameters": {
+        "content": "## Preparo\nSe faltar algum anexo, grava o erro e não envia nada.",
+        "height": 592,
+        "width": 720,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        704,
+        -160
+      ],
+      "id": "e5db1da6-915e-4395-a3b1-7b485fea3238",
+      "name": "Sticky Note5"
+    },
+    {
+      "parameters": {
+        "content": "## Envio de E-mails\n- Envia um por vez e grava o resultado de cada um;\n- Falha em um destinatário não interrompe os outros;\n- No fim, conclui o job.",
+        "height": 576,
+        "width": 976,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1456,
+        -64
+      ],
+      "id": "e18d14b0-4c63-4043-ba03-5a7ae8e584d6",
+      "name": "Sticky Note6"
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validação de Token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validação de Token": {
+      "main": [
+        [
+          {
+            "node": "É Consulta?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Sem Permissão",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "É Consulta?": {
+      "main": [
+        [
+          {
+            "node": "Consulta Job",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Cria Job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consulta Job": {
+      "main": [
+        [
+          {
+            "node": "Responde Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cria Job": {
+      "main": [
+        [
+          {
+            "node": "Responde Job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Responde Job": {
+      "main": [
+        [
+          {
+            "node": "Lista Anexos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lista Anexos": {
+      "main": [
+        [
+          {
+            "node": "Baixa Anexos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Baixa Anexos": {
+      "main": [
+        [
+          {
+            "node": "Junta Anexos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Junta Anexos": {
+      "main": [
+        [
+          {
+            "node": "Falhou o Preparo?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Falhou o Preparo?": {
+      "main": [
+        [
+          {
+            "node": "Salva Erro",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Separa Destinatários",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Salva Erro": {
+      "main": [
+        [
+          {
+            "node": "Registra Falha no Preparo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Separa Destinatários": {
+      "main": [
+        [
+          {
+            "node": "Um por Vez",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Um por Vez": {
+      "main": [
+        [
+          {
+            "node": "Finaliza Job",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send email": {
+      "main": [
+        [
+          {
+            "node": "Resultado do Envio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resultado do Envio": {
+      "main": [
+        [
+          {
+            "node": "Registra Envio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registra Envio": {
+      "main": [
+        [
+          {
+            "node": "Um por Vez",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finaliza Job": {
+      "main": [
+        [
+          {
+            "node": "Teve Falha?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Teve Falha?": {
+      "main": [
+        [
+          {
+            "node": "Registra Falha no Envio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {}
+}

@@ -663,19 +663,32 @@
         "tags": [
           "AEP"
         ],
-        "summary": "Envia o e-mail de acesso ao questionário SOC",
-        "description": "**Tela:** E-mail de Acesso – SOC.\n\n**Variável do webhook:** `N8N_EMAIL_ACESSO_QUEST_URL`.",
+        "summary": "Inicia o envio do e-mail de acesso ao questionário SOC",
+        "description": "Cria um job no n8n e responde na hora. O andamento é consultado em `GET /api/envio-email-quest`. Um `jobId` repetido não reenvia os e-mails.\n\n**Tela:** E-mail de Acesso – SOC.\n\n**Variável do webhook:** `N8N_EMAIL_ACESSO_QUEST_URL`.",
         "security": [
           {
             "sessao": []
           }
         ],
         "responses": {
-          "200": {
-            "description": "Envio aceito."
+          "202": {
+            "description": "Envio iniciado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jobId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
-            "description": "Entrada inválida.",
+            "description": "Destinatários ausentes ou dados incompletos.",
             "content": {
               "application/json": {
                 "schema": {
@@ -705,9 +718,16 @@
               "schema": {
                 "type": "object",
                 "required": [
+                  "jobId",
+                  "remetente",
                   "destinatarios"
                 ],
                 "properties": {
+                  "jobId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Gerado pela tela."
+                  },
                   "remetente": {
                     "type": "object",
                     "properties": {
@@ -755,6 +775,109 @@
             }
           }
         }
+      },
+      "get": {
+        "tags": [
+          "AEP"
+        ],
+        "summary": "Consulta o envio do e-mail de acesso",
+        "description": "A tela consulta a cada 4 segundos.\n\n**Tela:** E-mail de Acesso – SOC.\n\n**Variável do webhook:** `N8N_EMAIL_ACESSO_QUEST_URL`.",
+        "security": [
+          {
+            "sessao": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "jobId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Andamento do envio.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "processando",
+                        "concluido",
+                        "erro"
+                      ]
+                    },
+                    "total": {
+                      "type": "integer"
+                    },
+                    "enviados": {
+                      "type": "integer"
+                    },
+                    "falhas": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "indice": {
+                            "type": "integer",
+                            "description": "Posição na lista enviada, a partir de 0."
+                          },
+                          "erro": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "error": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "jobId inválido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Envio não encontrado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno ou falha no n8n.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          }
+        },
+        "x-n8n-env": [
+          "N8N_EMAIL_ACESSO_QUEST_URL"
+        ]
       }
     },
     "/api/drive-docs": {
